@@ -6,6 +6,7 @@ import {
   Download,
   FileArchive,
   FolderTree,
+  Images,
   KeyRound,
   Lock,
   ShieldCheck,
@@ -28,6 +29,8 @@ import {
   type ExtractedZipEntry,
   type RestoredBackupFile,
 } from '../crypto/roohZipEngine.ts';
+import { ZipSlideshow } from './ZipSlideshow.tsx';
+import { SharedKeyAccess } from './SharedKeyAccess.tsx';
 
 interface RoohZipViewProps {
   token: string;
@@ -54,6 +57,31 @@ export const RoohZipView: React.FC<RoohZipViewProps> = ({
   const [extractError, setExtractError] = useState<string | null>(null);
   const [encryptProgress, setEncryptProgress] = useState<string | null>(null);
   const [ingesting, setIngesting] = useState(false);
+  const [selectedPaths, setSelectedPaths] = useState<Set<string>>(new Set());
+  const [slideshow, setSlideshow] = useState<{ entries: ExtractedZipEntry[]; start: number } | null>(
+    null
+  );
+
+  const allSelected = extractedEntries.length > 0 && selectedPaths.size === extractedEntries.length;
+  const toggleSelected = (path: string) =>
+    setSelectedPaths((prev) => {
+      const nextSet = new Set(prev);
+      if (nextSet.has(path)) nextSet.delete(path);
+      else nextSet.add(path);
+      return nextSet;
+    });
+  const toggleSelectAll = () =>
+    setSelectedPaths(allSelected ? new Set() : new Set(extractedEntries.map((e) => e.relativePath)));
+  const openSlideshow = (startPath?: string) => {
+    const pool =
+      selectedPaths.size > 0
+        ? extractedEntries.filter((e) => selectedPaths.has(e.relativePath))
+        : extractedEntries;
+    const list = startPath && !pool.some((e) => e.relativePath === startPath) ? extractedEntries : pool;
+    if (list.length === 0) return;
+    const start = startPath ? Math.max(0, list.findIndex((e) => e.relativePath === startPath)) : 0;
+    setSlideshow({ entries: list, start });
+  };
 
   // Backup Export (Create ZIP Backup -> Download Encrypted Archive)
   const [vaultObjects, setVaultObjects] = useState<VaultObjectSummaryDto[]>([]);
@@ -101,10 +129,13 @@ export const RoohZipView: React.FC<RoohZipViewProps> = ({
     setExtractWarnings([]);
     setEncryptProgress(null);
     setExtractedEntries([]);
+    setSelectedPaths(new Set());
     setZipFileName(name);
     try {
       const result = await inspectAndExtractZipSafely(bytes);
       setExtractedEntries(result.entries);
+      setSelectedPaths(new Set(result.entries.map((e) => e.relativePath)));
+      if (result.entries.length > 0) setSlideshow({ entries: result.entries, start: 0 });
       setExtractWarnings(result.warnings);
     } catch (err) {
       setExtractError(err instanceof Error ? err.message : 'Archive rejected by ZIP security filter.');
@@ -277,6 +308,13 @@ export const RoohZipView: React.FC<RoohZipViewProps> = ({
 
   return (
     <div className="max-w-6xl mx-auto py-5 sm:py-8 px-4 space-y-5">
+      {slideshow && (
+        <ZipSlideshow
+          entries={slideshow.entries}
+          startIndex={slideshow.start}
+          onClose={() => setSlideshow(null)}
+        />
+      )}
       <div className="p-5 sm:p-6 rounded-xl border border-zinc-800 bg-[#111115] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 text-xs font-mono text-emerald-400">
@@ -468,18 +506,67 @@ export const RoohZipView: React.FC<RoohZipViewProps> = ({
                 Upload or load a sample ZIP archive to inspect validated local files.
               </div>
             ) : (
-              <div className="divide-y divide-zinc-800/80 border border-zinc-800 rounded-lg overflow-hidden">
-                {extractedEntries.map((entry) => (
-                  <div key={entry.relativePath} className="p-3 flex items-center justify-between gap-3 bg-zinc-950/60">
-                    <div className="min-w-0">
-                      <div className="text-xs font-medium text-white truncate">{entry.relativePath}</div>
-                      <div className="text-[11px] font-mono text-zinc-500 truncate">
-                        {entry.mimeType} · {entry.sizeBytes} B · SHA-256 {entry.sha256.slice(0, 14)}...
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={allSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = selectedPaths.size > 0 && !allSelected;
+                      }}
+                      onChange={toggleSelectAll}
+                      className="accent-emerald-500 w-4 h-4"
+                    />
+                    <span>
+                      {selectedPaths.size} of {extractedEntries.length} selected
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => openSlideshow()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-500/50 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-medium text-emerald-200"
+                  >
+                    <Images className="w-4 h-4" />
+                    {selectedPaths.size > 0 && !allSelected
+                      ? `View ${selectedPaths.size} selected in slideshow`
+                      : 'View all in slideshow'}
+                  </button>
+                </div>
+                <div className="divide-y divide-zinc-800/80 border border-zinc-800 rounded-lg overflow-hidden">
+                  {extractedEntries.map((entry) => {
+                    const checked = selectedPaths.has(entry.relativePath);
+                    return (
+                      <div
+                        key={entry.relativePath}
+                        className={`p-3 flex items-center gap-3 transition-colors ${
+                          checked ? 'bg-emerald-500/5' : 'bg-zinc-950/60'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleSelected(entry.relativePath)}
+                          aria-label={`Select ${entry.relativePath}`}
+                          className="accent-emerald-500 w-4 h-4 shrink-0"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => openSlideshow(entry.relativePath)}
+                          className="min-w-0 flex-1 text-left group"
+                        >
+                          <div className="text-xs font-medium text-white truncate group-hover:text-emerald-300">
+                            {entry.relativePath}
+                          </div>
+                          <div className="text-[11px] font-mono text-zinc-500 truncate">
+                            {entry.mimeType} · {entry.sizeBytes} B · SHA-256 {entry.sha256.slice(0, 14)}...
+                          </div>
+                        </button>
+                        <span className="text-[11px] font-mono text-emerald-400 shrink-0">Safe</span>
                       </div>
-                    </div>
-                    <span className="text-[11px] font-mono text-emerald-400 shrink-0">Safe</span>
-                  </div>
-                ))}
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
@@ -670,6 +757,8 @@ export const RoohZipView: React.FC<RoohZipViewProps> = ({
           )}
         </div>
       )}
+
+      <SharedKeyAccess onOpenSlideshow={(entries) => setSlideshow({ entries, start: 0 })} />
     </div>
   );
 };
