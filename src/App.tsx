@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import { Archive, BookOpen, Command, Compass, Film, Lock, LogOut, Search, Shield } from 'lucide-react';
 import type { DeviceRecord, UserAccount } from '../shared/types/index.ts';
 import { AuthModal } from './auth/AuthModal.tsx';
@@ -13,6 +14,18 @@ import { RoohSearchView } from './search/RoohSearchView.tsx';
 import { apiClient, type AuthResponse } from './services/apiClient.ts';
 import { CommandPalette, type WorkspaceTab } from './components/CommandPalette.tsx';
 
+const WORKSPACE_TABS: Array<{ id: WorkspaceTab; label: string; short: string; icon: LucideIcon; mobile: boolean }> = [
+  { id: 'player', label: 'Universal Player', short: 'Player', icon: Film, mobile: true },
+  { id: 'vault', label: 'Cloud Vault', short: 'Vault', icon: Lock, mobile: true },
+  { id: 'zip-engine', label: 'ROOH ZIP', short: 'ZIP', icon: Archive, mobile: true },
+  { id: 'lab', label: 'Explorer Lab', short: 'Lab', icon: Compass, mobile: true },
+  { id: 'search', label: 'Search', short: 'Search', icon: Search, mobile: true },
+  { id: 'guard', label: 'Guard', short: 'Guard', icon: Shield, mobile: true },
+  { id: 'policies', label: 'Policies', short: 'Policies', icon: BookOpen, mobile: false },
+];
+
+const MOBILE_TABS = WORKSPACE_TABS.filter((tab) => tab.mobile);
+
 const INACTIVITY_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes idle lock per privacy spec
 
 export default function App() {
@@ -26,6 +39,7 @@ export default function App() {
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | null>(null);
   const [postAuthTab, setPostAuthTab] = useState<WorkspaceTab>('vault');
   const [guestBusy, setGuestBusy] = useState(false);
+  const [guestError, setGuestError] = useState<string | null>(null);
   const [guardRefreshSignal, setGuardRefreshSignal] = useState(0);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [idleLockedNotice, setIdleLockedNotice] = useState<string | null>(null);
@@ -104,11 +118,14 @@ export default function App() {
     setUser(auth.user);
     setDevice(auth.device);
     setAuthModalMode(null);
+    setIdleLockedNotice(null);
+    setGuestError(null);
     setActiveTab(targetTab);
   };
 
   const handleGuestSession = async () => {
     setGuestBusy(true);
+    setGuestError(null);
     try {
       const res = await apiClient.guestSession({
         deviceLabel:
@@ -118,6 +135,8 @@ export default function App() {
         platform: typeof navigator !== 'undefined' ? navigator.platform : 'Web',
       });
       await applyAuthenticatedState(res, 'vault');
+    } catch (err) {
+      setGuestError(err instanceof Error ? err.message : 'Could not open a guest session. Please try again.');
     } finally {
       setGuestBusy(false);
     }
@@ -134,8 +153,18 @@ export default function App() {
     return (
       <>
         {idleLockedNotice && (
-          <div className="fixed top-4 inset-x-4 z-50 max-w-md mx-auto p-4 rounded-xl border border-amber-500/40 bg-amber-500/15 text-xs text-amber-200 text-center shadow-2xl">
-            {idleLockedNotice}
+          <div
+            role="status"
+            className="fixed top-20 inset-x-4 z-50 max-w-md mx-auto flex items-start gap-3 p-4 rounded-xl border border-amber-500/40 bg-amber-950/90 backdrop-blur text-sm text-amber-100 shadow-2xl"
+          >
+            <span className="flex-1">{idleLockedNotice}</span>
+            <button
+              type="button"
+              onClick={() => setIdleLockedNotice(null)}
+              className="text-amber-300 hover:text-white text-xs font-medium"
+            >
+              Dismiss
+            </button>
           </div>
         )}
         <LandingPage
@@ -145,6 +174,7 @@ export default function App() {
           }}
           onGuestSession={handleGuestSession}
           guestBusy={guestBusy}
+          guestError={guestError}
         />
         {authModalMode && (
           <AuthModal
@@ -158,146 +188,81 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-zinc-100 flex flex-col overflow-x-hidden">
-      {/* Unified ROOH EMPIRE Workspace Header */}
-      <header className="w-full border-b border-zinc-800/90 bg-[#09090B] sticky top-0 z-30 pt-[max(0.25rem,env(safe-area-inset-top))]">
-        <div className="px-3 sm:px-6 h-16 flex items-center justify-between gap-3">
+    <div className="min-h-screen bg-canvas text-zinc-100 flex flex-col overflow-x-hidden">
+      <header className="w-full border-b border-line bg-canvas/85 backdrop-blur-md sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
+        <div className="px-3 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 shrink-0">
-            <span className="w-7 h-7 rounded-md bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
-              <Shield className="w-4 h-4" />
+            <span className="size-8 rounded-lg bg-brand/10 ring-1 ring-brand/30 flex items-center justify-center text-brand">
+              <Shield className="size-4" aria-hidden="true" />
             </span>
             <span className="font-display font-bold tracking-tight text-white text-sm sm:text-base whitespace-nowrap">
               ROOH CLOUD
             </span>
           </div>
 
-          <nav className="hidden md:flex items-center gap-1" aria-label="Workspace sections">
-            <button
-              type="button"
-              onClick={() => setActiveTab('player')}
-              className={`px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                activeTab === 'player'
-                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-              }`}
-            >
-              <Film className="w-3.5 h-3.5" />
-              <span>Universal Player</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('vault')}
-              className={`px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                activeTab === 'vault'
-                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-              }`}
-            >
-              <Lock className="w-3.5 h-3.5" />
-              <span>Cloud Vault</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('zip-engine')}
-              className={`px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                activeTab === 'zip-engine'
-                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-              }`}
-            >
-              <Archive className="w-3.5 h-3.5" />
-              <span>ROOH ZIP</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('lab')}
-              className={`px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                activeTab === 'lab'
-                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-              }`}
-            >
-              <Compass className="w-3.5 h-3.5" />
-              <span>Explorer Lab</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('search')}
-              className={`px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                activeTab === 'search'
-                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-              }`}
-            >
-              <Search className="w-3.5 h-3.5" />
-              <span>ROOH SEARCH</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('guard')}
-              className={`px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                activeTab === 'guard'
-                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-              }`}
-            >
-              <Shield className="w-3.5 h-3.5" />
-              <span>ROOH GUARD</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('policies')}
-              className={`px-3 py-2 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
-                activeTab === 'policies'
-                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
-                  : 'text-zinc-400 hover:text-white hover:bg-zinc-900'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Policies</span>
-            </button>
+          <nav
+            className="hidden md:flex items-center gap-0.5 p-1 rounded-xl border border-line bg-surface min-w-0 overflow-x-auto"
+            aria-label="Workspace sections"
+          >
+            {WORKSPACE_TABS.map(({ id, label, icon: Icon }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setActiveTab(id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? 'bg-surface-raised text-white shadow-[inset_0_0_0_1px_var(--color-line-strong)]'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Icon className={`size-3.5 ${active ? 'text-brand' : ''}`} aria-hidden="true" />
+                  <span className="lg:inline md:hidden">{label}</span>
+                </button>
+              );
+            })}
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setCommandPaletteOpen(true)}
-              aria-label="Open command palette (Cmd+K)"
-              className="px-2.5 py-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-xs font-mono text-zinc-300 flex items-center gap-1.5"
+              aria-label="Open command palette"
+              className="h-8 px-2.5 rounded-lg border border-line bg-surface hover:bg-surface-raised text-xs font-mono text-zinc-400 flex items-center gap-1.5 transition-colors"
             >
-              <Command className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden sm:inline">⌘K</span>
+              <Command className="size-3.5 text-brand" aria-hidden="true" />
+              <kbd className="hidden sm:inline font-mono">K</kbd>
             </button>
-            <span className="hidden xl:inline text-xs font-mono text-zinc-400 whitespace-nowrap max-w-[165px] truncate">
-              {user.username}
-            </span>
             <button
               type="button"
               onClick={() => setActiveTab('policies')}
-              aria-label="Open Security Policies"
-              className="md:hidden p-2 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-300"
+              aria-label="Open security policies"
+              className="md:hidden size-8 flex items-center justify-center rounded-lg border border-line bg-surface text-zinc-300"
             >
-              <BookOpen className="w-3.5 h-3.5" />
+              <BookOpen className="size-3.5" aria-hidden="true" />
             </button>
+            <div className="hidden xl:flex items-center gap-2 pl-2 ml-1 border-l border-line">
+              <span className="size-6 rounded-full bg-brand/15 text-brand text-[11px] font-semibold flex items-center justify-center uppercase">
+                {user.username.slice(0, 1)}
+              </span>
+              <span className="text-xs font-mono text-zinc-400 max-w-[140px] truncate">{user.username}</span>
+            </div>
             <button
               type="button"
               onClick={handleLogout}
-              className="px-3 py-2 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              aria-label="Sign out"
+              className="h-8 px-2.5 sm:px-3 rounded-lg border border-line bg-surface hover:bg-surface-raised text-xs font-medium text-zinc-200 flex items-center gap-1.5 whitespace-nowrap transition-colors"
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign Out</span>
+              <LogOut className="size-3.5" aria-hidden="true" />
+              <span className="hidden sm:inline">Sign out</span>
             </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 pb-14 md:pb-0">
+      <main className="flex-1 pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
         {activeTab === 'player' && (
           <RoohUniversalPlayer
             token={token}
@@ -353,61 +318,30 @@ export default function App() {
         {activeTab === 'policies' && <PoliciesView />}
       </main>
 
-      {/* Compact Mobile Bottom Nav (<= 56px) */}
       <nav
         aria-label="Mobile workspace navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-[#09090B] border-t border-zinc-800 grid grid-cols-5"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-canvas/95 backdrop-blur-md border-t border-line pb-safe"
       >
-        <button
-          type="button"
-          onClick={() => setActiveTab('player')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] ${
-            activeTab === 'player' ? 'text-emerald-400' : 'text-zinc-400'
-          }`}
-        >
-          <Film className="w-4 h-4" />
-          <span>Player</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('vault')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] ${
-            activeTab === 'vault' ? 'text-emerald-400' : 'text-zinc-400'
-          }`}
-        >
-          <Lock className="w-4 h-4" />
-          <span>Vault</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('zip-engine')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] ${
-            activeTab === 'zip-engine' ? 'text-emerald-400' : 'text-zinc-400'
-          }`}
-        >
-          <Archive className="w-4 h-4" />
-          <span>ZIP</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('search')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] ${
-            activeTab === 'search' ? 'text-emerald-400' : 'text-zinc-400'
-          }`}
-        >
-          <Search className="w-4 h-4" />
-          <span>Search</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('guard')}
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] ${
-            activeTab === 'guard' ? 'text-emerald-400' : 'text-zinc-400'
-          }`}
-        >
-          <Shield className="w-4 h-4" />
-          <span>Guard</span>
-        </button>
+        <div className="h-14 grid grid-cols-6">
+          {MOBILE_TABS.map(({ id, short, icon: Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveTab(id)}
+                aria-current={active ? 'page' : undefined}
+                className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+                  active ? 'text-brand' : 'text-zinc-500'
+                }`}
+              >
+                {active && <span className="absolute top-0 h-0.5 w-6 rounded-full bg-brand" aria-hidden="true" />}
+                <Icon className="size-4" aria-hidden="true" />
+                <span>{short}</span>
+              </button>
+            );
+          })}
+        </div>
       </nav>
 
       <CommandPalette
