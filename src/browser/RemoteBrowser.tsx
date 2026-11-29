@@ -133,8 +133,9 @@ export const RemoteBrowser: React.FC<RemoteBrowserProps> = ({
         const ticketRes = await apiClient.createConnectTicket(token, activeSession.id);
         if (cancelled) return;
 
-        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const wsUrl = `${proto}//${window.location.host}${ticketRes.wsPath}`;
+        const backendOrigin = new URL(import.meta.env.VITE_BACKEND_URL || window.location.origin);
+        const proto = backendOrigin.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${proto}//${backendOrigin.host}${ticketRes.wsPath}`;
         const ws = new WebSocket(wsUrl);
         wsRef.current = ws;
 
